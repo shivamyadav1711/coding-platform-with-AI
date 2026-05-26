@@ -113,11 +113,31 @@ const TerminalComponent = forwardRef<
 
     const fitTerminal =
       useCallback(() => {
-        requestAnimationFrame(() => {
-          try {
-            fitAddonRef.current?.fit();
-          } catch {}
-        });
+        try {
+          if (
+            !fitAddonRef.current ||
+            !terminalRef.current
+          ) {
+            return;
+          }
+
+          const el =
+            terminalRef.current;
+
+          if (
+            el.offsetWidth === 0 ||
+            el.offsetHeight === 0
+          ) {
+            return;
+          }
+
+          fitAddonRef.current.fit();
+        } catch (err) {
+          console.error(
+            "Fit error:",
+            err
+          );
+        }
       }, []);
 
     const clearTerminal =
@@ -163,7 +183,6 @@ const TerminalComponent = forwardRef<
           fontSize: 14,
           lineHeight: 1.2,
           scrollback: 1000,
-          allowProposedApi: true,
 
           theme:
             terminalThemes[
@@ -205,40 +224,41 @@ const TerminalComponent = forwardRef<
         terminalRef.current
       );
 
-      setTimeout(() => {
-        fitTerminal();
-
-        terminal.focus();
-
-        terminal.writeln(
-          "🚀 WebContainer Terminal"
-        );
-
-        terminal.writeln(
-          "Ready for input..."
-        );
-      }, 100);
-
-      const resizeObserver =
-        new ResizeObserver(() => {
+      const initTimeout =
+        setTimeout(() => {
           fitTerminal();
-        });
 
-      resizeObserver.observe(
-        terminalRef.current
-      );
+          terminal.focus();
+
+          terminal.writeln(
+            "🚀 WebContainer Terminal"
+          );
+
+          terminal.writeln(
+            "Ready for input..."
+          );
+        }, 300);
+
+      const handleResize =
+        () => {
+          setTimeout(() => {
+            fitTerminal();
+          }, 100);
+        };
 
       window.addEventListener(
         "resize",
-        fitTerminal
+        handleResize
       );
 
       return () => {
-        resizeObserver.disconnect();
+        clearTimeout(
+          initTimeout
+        );
 
         window.removeEventListener(
           "resize",
-          fitTerminal
+          handleResize
         );
 
         disposeRef.current?.dispose?.();
@@ -321,16 +341,18 @@ const TerminalComponent = forwardRef<
               termRef.current.onData(
                 (data) => {
                   try {
-                    writer.write(
-                      new TextEncoder().encode(
-                        data
-                      )
-                    );
-                  } catch {}
+                    writer.write(data);
+                  } catch (err) {
+                    console.error(err);
+                  }
                 }
               );
 
             setIsConnected(true);
+
+            setTimeout(() => {
+              fitTerminal();
+            }, 200);
 
             termRef.current?.writeln(
               "\r\n✅ Connected to WebContainer"
@@ -356,6 +378,7 @@ const TerminalComponent = forwardRef<
     }, [
       webContainerInstance,
       focusTerminal,
+      fitTerminal,
     ]);
 
     const copyTerminalContent =
