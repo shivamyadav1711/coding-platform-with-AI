@@ -47,7 +47,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import "katex/dist/katex.min.css";
 import Image from "next/image";
-import Stream from "stream";
+
 
 interface ChatMessage {
     role: "user" | "assistant";
@@ -116,9 +116,11 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [input, setInput] = useState("");
     const [isLoading, setIsLoading] = useState(false);
+
     const [chatMode, setChatMode] = useState<
-        "chat" | "review" | "fix" | "optimize"
+        "chat" | "suggestion" | "review" | "fix" | "optimize"
     >("chat");
+
     const [searchTerm, setSearchTerm] = useState("");
     const [filterType, setFilterType] = useState<string>("all");
     const [autoSave, setAutoSave] = useState(true);
@@ -142,133 +144,151 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
 
     const getChatModePrompt = (mode: string, content: string) => {
         switch (mode) {
+            case "suggestion":
+                return `Please provide coding suggestions, improvements, ideas, and recommendations for this request:\n\n**Request:** ${content}`;
+
             case "review":
                 return `Please review this code and provide detailed suggestions for improvement, including performance, security, and best practices:\n\n**Request:** ${content}`;
+
             case "fix":
                 return `Please help fix issues in this code, including bugs, errors, and potential problems:\n\n**Problem:** ${content}`;
+
             case "optimize":
                 return `Please analyze this code for performance optimizations and suggest improvements:\n\n**Code to optimize:** ${content}`;
+
             default:
-                return content
+                return content;
         }
     };
 
-   const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim() || isLoading) return;
+    const handleSendMessage = async (e: React.FormEvent) => {
+        e.preventDefault();
 
-    const messageType =
-      chatMode === "chat"
-        ? "chat"
-        : chatMode === "review"
-        ? "code_review"
-        : chatMode === "fix"
-        ? "error_fix"
-        : "optimization";
+        if (!input.trim() || isLoading) return;
 
-    const newMessage: ChatMessage = {
-      role: "user",
-      content: input.trim(),
-      timestamp: new Date(),
-      id: Date.now().toString(),
-      type: messageType,
-    };
+        const userInput = input.trim();
 
-    setMessages((prev) => [...prev, newMessage]);
-    setInput("");
-    setIsLoading(true);
+        const messageType =
+            chatMode === "chat"
+                ? "chat"
+                : chatMode === "suggestion"
+                    ? "suggestion"
+                    : chatMode === "review"
+                        ? "code_review"
+                        : chatMode === "fix"
+                            ? "error_fix"
+                            : "optimization";
 
-    try {
-      const contextualMessage = getChatModePrompt(chatMode, input.trim());
-
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          message: contextualMessage,
-          history: messages.slice(-10).map((msg) => ({
-            role: msg.role,
-            content: msg.content,
-          })),
-          stream: streamResponse,
-          mode: chatMode,
-          model,
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: "assistant",
-            content: data.response,
+        const newMessage: ChatMessage = {
+            role: "user",
+            content: userInput,
             timestamp: new Date(),
             id: Date.now().toString(),
             type: messageType,
-            tokens: data.tokens,
-            model: data.model || "AI Assistant",
-          },
-        ]);
-      } else {
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: "assistant",
-            content:
-              "Sorry, I encountered an error while processing your request. Please try again.",
-            timestamp: new Date(),
-            id: Date.now().toString(),
-          },
-        ]);
-      }
-    } catch (error) {
-      console.error("Error sending message:", error);
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content:
-            "I'm having trouble connecting right now. Please check your internet connection and try again.",
-          timestamp: new Date(),
-          id: Date.now().toString(),
-        },
-      ]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+        };
+
+        setMessages((prev) => [...prev, newMessage]);
+        setInput("");
+        setIsLoading(true);
+
+        try {
+            const contextualMessage = getChatModePrompt(
+                chatMode,
+                userInput
+            );
+
+            const response = await fetch("/api/chat", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    message: contextualMessage,
+                    history: messages.slice(-10).map((msg) => ({
+                        role: msg.role,
+                        content: msg.content,
+                    })),
+                }),
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data?.details ||
+                    data?.error ||
+                    "Failed to get AI response"
+                );
+            }
+
+            setMessages((prev) => [
+                ...prev,
+                {
+                    role: "assistant",
+                    content:
+                        data.response ||
+                        "No response generated.",
+                    timestamp: new Date(),
+                    id: `${Date.now()}-assistant`,
+                    type: messageType,
+                    tokens: data.tokens || 0,
+                    model: data.model || "codellama",
+                },
+            ]);
+        } catch (error) {
+            console.error("Error sending message:", error);
+
+            setMessages((prev) => [
+                ...prev,
+                {
+                    role: "assistant",
+                    content:
+                        error instanceof Error
+                            ? `Error: ${error.message}`
+                            : "Something went wrong while generating the response.",
+                    timestamp: new Date(),
+                    id: `${Date.now()}-error`,
+                    type: "error_fix",
+                },
+            ]);
+        } finally {
+            setIsLoading(false);
+        }
+    };
 
     const exportChat = () => {
-         const chatData = {
-      messages,
-      timestamp: new Date().toISOString(),
-    };
-    const blob = new Blob([JSON.stringify(chatData, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `ai-chat-${new Date().toISOString().split("T")[0]}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+        const chatData = {
+            messages,
+            timestamp: new Date().toISOString(),
+        };
+
+        const blob = new Blob([JSON.stringify(chatData, null, 2)], {
+            type: "application/json",
+        });
+
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement("a");
+
+        a.href = url;
+        a.download = `ai-chat-${new Date().toISOString().split("T")[0]}.json`;
+
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+
+        URL.revokeObjectURL(url);
     };
 
     const filteredMessages = messages
         .filter((msg) => {
             if (filterType === "all") return true;
-            return msg.type === filterType
+            return msg.type === filterType;
         })
         .filter((msg) => {
             if (!searchTerm) return true;
-            return msg.content.toLowerCase().includes(searchTerm.toLowerCase())
-        })
+            return msg.content.toLowerCase().includes(searchTerm.toLowerCase());
+        });
 
     return (
         <TooltipProvider>
@@ -294,17 +314,25 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                         <div className="flex items-center justify-between p-6">
                             <div className="flex items-center gap-3">
                                 <div className="relative w-10 h-10 border rounded-full flex flex-col justify-center items-center">
-                                    <Image src={"/logo.svg"} alt="Logo" width={28} height={28} />
+                                    <Image
+                                        src={"/logo.svg"}
+                                        alt="Logo"
+                                        width={28}
+                                        height={28}
+                                    />
                                 </div>
+
                                 <div>
                                     <h2 className="text-lg font-semibold text-zinc-100">
                                         Enhanced AI Assistant
                                     </h2>
+
                                     <p className="text-sm text-zinc-400">
                                         {messages.length} messages
                                     </p>
                                 </div>
                             </div>
+
                             <div className="flex items-center gap-2">
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
@@ -316,6 +344,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                                             <Settings className="h-4 w-4" />
                                         </Button>
                                     </DropdownMenuTrigger>
+
                                     <DropdownMenuContent align="end">
                                         <DropdownMenuCheckboxItem
                                             checked={autoSave}
@@ -323,17 +352,21 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                                         >
                                             Auto-save conversations
                                         </DropdownMenuCheckboxItem>
+
                                         <DropdownMenuCheckboxItem
                                             checked={streamResponse}
                                             onCheckedChange={setStreamResponse}
                                         >
                                             Stream responses
                                         </DropdownMenuCheckboxItem>
+
                                         <DropdownMenuSeparator />
+
                                         <DropdownMenuItem onClick={exportChat}>
                                             <Download className="h-4 w-4 mr-2" />
                                             Export Chat
                                         </DropdownMenuItem>
+
                                         <DropdownMenuItem onClick={() => setMessages([])}>
                                             Clear All Messages
                                         </DropdownMenuItem>
@@ -358,11 +391,25 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                             className="px-6"
                         >
                             <div className="flex items-center justify-between mb-4">
-                                <TabsList className="grid w-full grid-cols-4 max-w-md">
-                                    <TabsTrigger value="chat" className="flex items-center gap-1">
+
+                                <TabsList className="grid w-full grid-cols-5 max-w-lg">
+
+                                    <TabsTrigger
+                                        value="chat"
+                                        className="flex items-center gap-1"
+                                    >
                                         <MessageSquare className="h-3 w-3" />
                                         Chat
                                     </TabsTrigger>
+
+                                    <TabsTrigger
+                                        value="suggestion"
+                                        className="flex items-center gap-1"
+                                    >
+                                        <Sparkles className="h-3 w-3" />
+                                        Suggest
+                                    </TabsTrigger>
+
                                     <TabsTrigger
                                         value="review"
                                         className="flex items-center gap-1"
@@ -370,10 +417,15 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                                         <Code className="h-3 w-3" />
                                         Review
                                     </TabsTrigger>
-                                    <TabsTrigger value="fix" className="flex items-center gap-1">
+
+                                    <TabsTrigger
+                                        value="fix"
+                                        className="flex items-center gap-1"
+                                    >
                                         <RefreshCw className="h-3 w-3" />
                                         Fix
                                     </TabsTrigger>
+
                                     <TabsTrigger
                                         value="optimize"
                                         className="flex items-center gap-1"
@@ -386,6 +438,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                                 <div className="flex items-center gap-2">
                                     <div className="hidden sm:flex items-center gap-2 text-xs text-zinc-400">
                                         <span className="text-zinc-500">Model:</span>
+
                                         <select
                                             value={model}
                                             onChange={(e) => setModel(e.target.value)}
@@ -396,8 +449,10 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                                             <option value="llama2">llama2</option>
                                         </select>
                                     </div>
+
                                     <div className="relative">
                                         <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-3 w-3 text-zinc-500" />
+
                                         <Input
                                             placeholder="Search messages..."
                                             value={searchTerm}
@@ -408,27 +463,42 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
 
                                     <DropdownMenu>
                                         <DropdownMenuTrigger asChild>
-                                            <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                className="h-8 w-8 p-0"
+                                            >
                                                 <Filter className="h-3 w-3" />
                                             </Button>
                                         </DropdownMenuTrigger>
+
                                         <DropdownMenuContent align="end">
                                             <DropdownMenuItem onClick={() => setFilterType("all")}>
                                                 All Messages
                                             </DropdownMenuItem>
+
                                             <DropdownMenuItem onClick={() => setFilterType("chat")}>
                                                 Chat Only
                                             </DropdownMenuItem>
+
+                                            <DropdownMenuItem
+                                                onClick={() => setFilterType("suggestion")}
+                                            >
+                                                Suggestions
+                                            </DropdownMenuItem>
+
                                             <DropdownMenuItem
                                                 onClick={() => setFilterType("code_review")}
                                             >
                                                 Code Reviews
                                             </DropdownMenuItem>
+
                                             <DropdownMenuItem
                                                 onClick={() => setFilterType("error_fix")}
                                             >
                                                 Error Fixes
                                             </DropdownMenuItem>
+
                                             <DropdownMenuItem
                                                 onClick={() => setFilterType("optimization")}
                                             >
@@ -444,18 +514,22 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                     {/* Messages Container */}
                     <div className="flex-1 overflow-y-auto bg-zinc-950">
                         <div className="p-6 space-y-6">
+
                             {filteredMessages.length === 0 && !isLoading && (
                                 <div className="text-center text-zinc-500 py-16">
+
                                     <div className="relative w-16 h-16 border rounded-full flex flex-col justify-center items-center mx-auto mb-4">
                                         <Brain className="h-8 w-8 text-zinc-400" />
                                     </div>
+
                                     <h3 className="text-xl font-semibold mb-3 text-zinc-300">
                                         Enhanced AI Assistant
                                     </h3>
+
                                     <p className="text-zinc-400 max-w-md mx-auto leading-relaxed mb-6">
-                                        Advanced AI coding assistant with comprehensive analysis
-                                        capabilities.
+                                        Advanced AI coding assistant with comprehensive analysis capabilities.
                                     </p>
+
                                     <div className="grid grid-cols-2 gap-2 max-w-lg mx-auto">
                                         {[
                                             "Review my React component for performance",
@@ -482,7 +556,9 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                                     <div
                                         className={cn(
                                             "flex items-start gap-4 group",
-                                            msg.role === "user" ? "justify-end" : "justify-start"
+                                            msg.role === "user"
+                                                ? "justify-end"
+                                                : "justify-start"
                                         )}
                                     >
                                         {msg.role === "assistant" && (
@@ -520,10 +596,13 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                                                                     </code>
                                                                 );
                                                             }
+
                                                             return (
                                                                 <div className="bg-zinc-800 rounded-lg p-4 my-4">
                                                                     <pre className="text-sm text-zinc-100 overflow-x-auto">
-                                                                        <code className={className}>{children}</code>
+                                                                        <code className={className}>
+                                                                            {children}
+                                                                        </code>
                                                                     </pre>
                                                                 </div>
                                                             );
@@ -536,10 +615,13 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
 
                                             {/* Message actions */}
                                             <div className="flex items-center justify-between mt-3 pt-2 border-t border-zinc-700/30">
+
                                                 <div className="text-xs text-zinc-500">
                                                     {msg.timestamp.toLocaleTimeString()}
                                                 </div>
+
                                                 <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
@@ -550,6 +632,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                                                     >
                                                         <Copy className="h-3 w-3" />
                                                     </Button>
+
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
@@ -564,6 +647,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
 
                                         {msg.role === "user" && (
                                             <Avatar className="h-9 w-9 border border-zinc-700 bg-zinc-800 shrink-0">
+
                                                 <AvatarFallback className="bg-zinc-700 text-zinc-300">
                                                     <User className="h-5 w-5" />
                                                 </AvatarFallback>
@@ -575,19 +659,25 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
 
                             {isLoading && (
                                 <div className="flex items-start gap-4 justify-start">
+
                                     <div className="relative w-10 h-10 border rounded-full flex flex-col justify-center items-center">
                                         <Brain className="h-5 w-5 text-zinc-400" />
                                     </div>
+
                                     <div className="bg-zinc-900/80 backdrop-blur-sm border border-zinc-800/50 p-5 rounded-xl rounded-bl-md flex items-center gap-3">
+
                                         <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
+
                                         <span className="text-sm text-zinc-300">
-                                            {chatMode === "review"
-                                                ? "Analyzing code structure and patterns..."
-                                                : chatMode === "fix"
-                                                    ? "Identifying issues and solutions..."
-                                                    : chatMode === "optimize"
-                                                        ? "Analyzing performance bottlenecks..."
-                                                        : "Processing your request..."}
+                                            {chatMode === "suggestion"
+                                                ? "Generating smart coding suggestions..."
+                                                : chatMode === "review"
+                                                    ? "Analyzing code structure and patterns..."
+                                                    : chatMode === "fix"
+                                                        ? "Identifying issues and solutions..."
+                                                        : chatMode === "optimize"
+                                                            ? "Analyzing performance bottlenecks..."
+                                                            : "Processing your request..."}
                                         </span>
                                     </div>
                                 </div>
@@ -603,34 +693,45 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                         className="shrink-0 p-4 border-t border-zinc-800 bg-zinc-900/80 backdrop-blur-sm"
                     >
                         <div className="flex items-end gap-3">
+
                             <div className="flex-1 relative">
                                 <Textarea
                                     placeholder={
                                         chatMode === "chat"
                                             ? "Ask about your code, request improvements, or paste code to analyze..."
-                                            : chatMode === "review"
-                                                ? "Describe what you'd like me to review in your code..."
-                                                : chatMode === "fix"
-                                                    ? "Describe the issue you're experiencing..."
-                                                    : "Describe what you'd like me to optimize..."
+                                            : chatMode === "suggestion"
+                                                ? "Ask for coding suggestions, ideas, or improvements..."
+                                                : chatMode === "review"
+                                                    ? "Describe what you'd like me to review in your code..."
+                                                    : chatMode === "fix"
+                                                        ? "Describe the issue you're experiencing..."
+                                                        : "Describe what you'd like me to optimize..."
                                     }
+
                                     value={input}
+
                                     onChange={(e) => setInput(e.target.value)}
+
                                     onKeyDown={(e) => {
                                         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                                             handleSendMessage(e as any);
                                         }
                                     }}
+
                                     disabled={isLoading}
+
                                     className="min-h-[44px] max-h-32 bg-zinc-800/50 border-zinc-700/50 text-zinc-100 placeholder-zinc-500 focus:border-blue-500 focus:ring-blue-500/20 resize-none pr-20"
+
                                     rows={1}
                                 />
+
                                 <div className="absolute right-3 bottom-3 flex items-center gap-2">
                                     <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-xs text-zinc-500 bg-zinc-800 border border-zinc-700 rounded">
                                         ⌘↵
                                     </kbd>
                                 </div>
                             </div>
+
                             <Button
                                 type="submit"
                                 disabled={isLoading || !input.trim()}

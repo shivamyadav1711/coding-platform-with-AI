@@ -1,9 +1,12 @@
-import { db } from "@/lib/db";
-import { error } from "console";
-import { NextRequest, NextResponse } from "next/server";
+import {
+  NextRequest,
+  NextResponse,
+} from "next/server";
 
 interface ChatMessage {
-  role: "user" | "assistant";
+  role:
+    | "user"
+    | "assistant";
   content: string;
 }
 
@@ -12,108 +15,211 @@ interface ChatRequest {
   history: ChatMessage[];
 }
 
-async function generateAIResponse(messages: ChatMessage[]): Promise<string> {
-  const systemPrompt = `You are a helpful AI coding assistant. You help developers with:
-- Code explanations and debugging
-- Best practices and architecture advice  
-- Writing clean, efficient code
-- Troubleshooting errors
-- Code reviews and optimizations
+async function generateAIResponse(
+  messages: ChatMessage[]
+): Promise<string> {
+  const systemPrompt = `
+You are a professional AI coding assistant.
 
-Always provide clear, practical answers. Use proper code formatting when showing examples.`;
+You help developers with:
+- Debugging
+- Explaining code
+- Writing clean code
+- Optimizing performance
+- Fixing errors
+- Architecture guidance
 
-  const fullMessages = [{ role: "system", content: systemPrompt }, ...messages];
+Rules:
+- Be concise
+- Give practical answers
+- Use markdown for code
+- Never explain unnecessarily
+`;
 
-  const prompt = fullMessages
-    .map((msg) => `${msg.role}: ${msg.content}`)
+  const prompt = [
+    {
+      role: "system",
+      content: systemPrompt,
+    },
+    ...messages,
+  ]
+    .map(
+      (msg) =>
+        `${msg.role}: ${msg.content}`
+    )
     .join("\n\n");
 
   try {
-    const response = await fetch("http://localhost:11434/api/generate", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "codellama:latest",
-        prompt: prompt,
-        stream: false,
-        options: {
-          temperature: 0.7, // Controls randomness (0-1)
-          max_tokens: 1000, // Maximum response length
-          top_p: 0.9, // controls diversity
-        },
-      }),
-    });
+    const controller =
+      new AbortController();
 
-    const data = await response.json();
+    const timeout =
+      setTimeout(() => {
+        controller.abort();
+      }, 60000);
+
+   const response = await fetch(
+  `${process.env.OLLAMA_API_URL}/api/generate`,
+        {
+          method: "POST",
+
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+
+          signal:
+            controller.signal,
+
+          body: JSON.stringify({
+            model:
+              "qwen2.5-coder:1.5b",
+
+            prompt,
+
+            stream: false,
+
+            options: {
+              temperature: 0.5,
+              num_predict: 600,
+              top_p: 0.9,
+            },
+          }),
+        }
+      );
+
+    clearTimeout(timeout);
+
+    if (!response.ok) {
+      const errorText =
+        await response.text();
+
+      console.error(
+        "Ollama Error:",
+        errorText
+      );
+
+      throw new Error(
+        `Ollama request failed: ${response.status}`
+      );
+    }
+
+    const data =
+      await response.json();
 
     if (!data.response) {
-      throw new Error("No response from AI model");
+      console.error(
+        "Invalid Ollama response:",
+        data
+      );
+
+      throw new Error(
+        "No response from Ollama"
+      );
     }
 
     return data.response.trim();
   } catch (error) {
-    console.error("AI generation error:", error);
-    throw new Error("Failed to generate AI response");
+    console.error(
+      "AI generation error:",
+      error
+    );
+
+    return "Sorry, AI is currently unavailable.";
   }
 }
 
-export async function POST(req: NextRequest) {
+export async function POST(
+  req: NextRequest
+) {
   try {
-    const body: ChatRequest = await req.json();
-    const { message, history = [] } = body;
+    const body: ChatRequest =
+      await req.json();
 
-    // Validate input
-    if (!message || typeof message !== "string") {
+    const {
+      message,
+      history = [],
+    } = body;
+
+    if (
+      !message ||
+      typeof message !==
+        "string"
+    ) {
       return NextResponse.json(
-        { error: "Message is required and must be a string" },
-        { status: 400 }
+        {
+          error:
+            "Message is required",
+        },
+        {
+          status: 400,
+        }
       );
     }
 
-    // Validate history format
-    const validHistory = Array.isArray(history)
-      ? history.filter(
-          (msg) =>
-            msg &&
-            typeof msg === "object" &&
-            typeof msg.role === "string" &&
-            typeof msg.content === "string" &&
-            ["user", "assistant"].includes(msg.role)
-        )
-      : [];
+    const validHistory =
+      Array.isArray(history)
+        ? history.filter(
+            (msg) =>
+              msg &&
+              typeof msg ===
+                "object" &&
+              typeof msg.role ===
+                "string" &&
+              typeof msg.content ===
+                "string" &&
+              [
+                "user",
+                "assistant",
+              ].includes(msg.role)
+          )
+        : [];
 
-    const recentHistory = validHistory.slice(-10);
+    const recentHistory =
+      validHistory.slice(-8);
 
-    const messages: ChatMessage[] = [
-      ...recentHistory,
-      { role: "user", content: message },
-    ];
+    const messages: ChatMessage[] =
+      [
+        ...recentHistory,
+        {
+          role: "user",
+          content: message,
+        },
+      ];
 
-    //   Generate ai response
-
-    const aiResponse = await generateAIResponse(messages);
-
-
+    const aiResponse =
+      await generateAIResponse(
+        messages
+      );
 
     return NextResponse.json({
       response: aiResponse,
-      timestamp: new Date().toISOString(),
+
+      model:
+        "qwen2.5-coder:1.5b",
+
+      timestamp:
+        new Date().toISOString(),
     });
   } catch (error) {
-    console.error("Chat API Error:", error);
-
-    const errorMessage =
-      error instanceof Error ? error.message : "Unknown error";
+    console.error(
+      "Chat API Error:",
+      error
+    );
 
     return NextResponse.json(
       {
-        error: "Failed to generate AI response",
-        details: errorMessage,
-        timestamp: new Date().toISOString(),
+        error:
+          "Failed to generate AI response",
+
+        details:
+          error instanceof Error
+            ? error.message
+            : "Unknown error",
       },
-      { status: 500 }
+      {
+        status: 500,
+      }
     );
   }
 }

@@ -1,57 +1,57 @@
-"use client"
+"use client";
 
 import {
   useRef,
   useEffect,
   useCallback,
-} from "react"
+} from "react";
 
 import Editor, {
   type Monaco,
-} from "@monaco-editor/react"
+} from "@monaco-editor/react";
 
-import { TemplateFile } from "../lib/path-to-json"
+import { TemplateFile } from "../lib/path-to-json";
 
 import {
   configureMonaco,
   defaultEditorOptions,
   getEditorLanguage,
-} from "../lib/editor-config"
+} from "../lib/editor-config";
 
 interface PlaygroundEditorProps {
-  activeFile: TemplateFile | undefined
+  activeFile: TemplateFile | undefined;
 
-  content: string
+  content: string;
 
   onContentChange: (
     value: string
-  ) => void
+  ) => void;
 
-  suggestion: string | null
+  suggestion: string | null;
 
-  suggestionLoading: boolean
+  suggestionLoading: boolean;
 
   suggestionPosition: {
-    line: number
-    column: number
-  } | null
+    line: number;
+    column: number;
+  } | null;
 
   onAcceptSuggestion: (
     editor: any,
     monaco: any
-  ) => void
+  ) => void;
 
   onRejectSuggestion: (
     editor: any
-  ) => void
+  ) => void;
 
   onTriggerSuggestion: (
     type: string,
     editor: any
-  ) => void
+  ) => void;
 }
 
-export const PlaygroundEditor = ({
+const PlaygroundEditor = ({
   activeFile,
   content,
   onContentChange,
@@ -62,43 +62,41 @@ export const PlaygroundEditor = ({
   onRejectSuggestion,
   onTriggerSuggestion,
 }: PlaygroundEditorProps) => {
-  const editorRef = useRef<any>(
-    null
-  )
+  const editorRef = useRef<any>(null);
 
   const monacoRef =
-    useRef<Monaco | null>(null)
+    useRef<Monaco | null>(null);
 
   const inlineCompletionProviderRef =
-    useRef<any>(null)
+    useRef<any>(null);
 
   const currentSuggestionRef =
     useRef<{
-      text: string
+      text: string;
       position: {
-        line: number
-        column: number
-      }
-      id: string
-    } | null>(null)
+        line: number;
+        column: number;
+      };
+      id: string;
+    } | null>(null);
 
   const isAcceptingSuggestionRef =
-    useRef(false)
+    useRef(false);
 
   const suggestionAcceptedRef =
-    useRef(false)
+    useRef(false);
 
   const suggestionTimeoutRef =
     useRef<NodeJS.Timeout | null>(
       null
-    )
+    );
 
   const mountedRef =
-    useRef(false)
+    useRef(false);
 
   const generateSuggestionId =
     () =>
-      `suggestion-${Date.now()}-${Math.random()}`
+      `suggestion-${Date.now()}-${Math.random()}`;
 
   const createInlineCompletionProvider =
     useCallback(
@@ -117,7 +115,7 @@ export const PlaygroundEditor = ({
                 ) {
                   return {
                     items: [],
-                  }
+                  };
                 }
 
                 if (
@@ -126,7 +124,7 @@ export const PlaygroundEditor = ({
                 ) {
                   return {
                     items: [],
-                  }
+                  };
                 }
 
                 if (
@@ -135,14 +133,14 @@ export const PlaygroundEditor = ({
                 ) {
                   return {
                     items: [],
-                  }
+                  };
                 }
 
                 const currentLine =
-                  position.lineNumber
+                  position.lineNumber;
 
                 const currentColumn =
-                  position.column
+                  position.column;
 
                 const isPositionMatch =
                   currentLine ===
@@ -151,16 +149,16 @@ export const PlaygroundEditor = ({
                     suggestionPosition.column &&
                   currentColumn <=
                     suggestionPosition.column +
-                      2
+                      2;
 
                 if (!isPositionMatch) {
                   return {
                     items: [],
-                  }
+                  };
                 }
 
                 const suggestionId =
-                  generateSuggestionId()
+                  generateSuggestionId();
 
                 currentSuggestionRef.current =
                   {
@@ -168,13 +166,13 @@ export const PlaygroundEditor = ({
                     position:
                       suggestionPosition,
                     id: suggestionId,
-                  }
+                  };
 
                 const cleanSuggestion =
                   suggestion.replace(
                     /\r/g,
                     ""
-                  )
+                  );
 
                 return {
                   items: [
@@ -214,28 +212,28 @@ export const PlaygroundEditor = ({
                           .InsertAsSnippet,
                     },
                   ],
-                }
+                };
               } catch {
                 return {
                   items: [],
-                }
+                };
               }
             },
 
           freeInlineCompletions:
             () => {},
-        }
+        };
       },
       [suggestion, suggestionPosition]
-    )
+    );
 
   const clearCurrentSuggestion =
     useCallback(() => {
       currentSuggestionRef.current =
-        null
+        null;
 
       suggestionAcceptedRef.current =
-        false
+        false;
 
       try {
         if (editorRef.current) {
@@ -243,10 +241,10 @@ export const PlaygroundEditor = ({
             "ai",
             "editor.action.inlineSuggest.hide",
             null
-          )
+          );
         }
       } catch {}
-    }, [])
+    }, []);
 
   const acceptCurrentSuggestion =
     useCallback(() => {
@@ -255,47 +253,47 @@ export const PlaygroundEditor = ({
         !monacoRef.current ||
         !currentSuggestionRef.current
       ) {
-        return false
+        return false;
       }
 
       if (
         isAcceptingSuggestionRef.current ||
         suggestionAcceptedRef.current
       ) {
-        return false
+        return false;
       }
 
       isAcceptingSuggestionRef.current =
-        true
+        true;
 
       suggestionAcceptedRef.current =
-        true
+        true;
 
       const editor =
-        editorRef.current
+        editorRef.current;
 
       const monaco =
-        monacoRef.current
+        monacoRef.current;
 
       const currentSuggestion =
-        currentSuggestionRef.current
+        currentSuggestionRef.current;
 
       try {
         const cleanSuggestionText =
           currentSuggestion.text.replace(
             /\r/g,
             ""
-          )
+          );
 
         const currentPosition =
-          editor.getPosition()
+          editor.getPosition();
 
         if (!currentPosition) {
-          return false
+          return false;
         }
 
         const suggestionPos =
-          currentSuggestion.position
+          currentSuggestion.position;
 
         if (
           currentPosition.lineNumber !==
@@ -305,7 +303,7 @@ export const PlaygroundEditor = ({
           currentPosition.column >
             suggestionPos.column + 5
         ) {
-          return false
+          return false;
         }
 
         const range =
@@ -314,7 +312,7 @@ export const PlaygroundEditor = ({
             suggestionPos.column,
             suggestionPos.line,
             suggestionPos.column
-          )
+          );
 
         editor.executeEdits(
           "ai-suggestion-accept",
@@ -325,17 +323,17 @@ export const PlaygroundEditor = ({
               forceMoveMarkers: true,
             },
           ]
-        )
+        );
 
         const lines =
           cleanSuggestionText.split(
             "\n"
-          )
+          );
 
         const endLine =
           suggestionPos.line +
           lines.length -
-          1
+          1;
 
         const endColumn =
           lines.length === 1
@@ -343,36 +341,36 @@ export const PlaygroundEditor = ({
               cleanSuggestionText.length
             : lines[
                 lines.length - 1
-              ].length + 1
+              ].length + 1;
 
         editor.setPosition({
           lineNumber: endLine,
           column: endColumn,
-        })
+        });
 
-        clearCurrentSuggestion()
+        clearCurrentSuggestion();
 
         onAcceptSuggestion(
           editor,
           monaco
-        )
+        );
 
-        return true
+        return true;
       } catch {
-        return false
+        return false;
       } finally {
         isAcceptingSuggestionRef.current =
-          false
+          false;
 
         setTimeout(() => {
           suggestionAcceptedRef.current =
-            false
-        }, 1000)
+            false;
+        }, 1000);
       }
     }, [
       clearCurrentSuggestion,
       onAcceptSuggestion,
-    ])
+    ]);
 
   const hasActiveSuggestionAtPosition =
     useCallback(() => {
@@ -380,18 +378,18 @@ export const PlaygroundEditor = ({
         !editorRef.current ||
         !currentSuggestionRef.current
       ) {
-        return false
+        return false;
       }
 
       const position =
-        editorRef.current.getPosition()
+        editorRef.current.getPosition();
 
       if (!position) {
-        return false
+        return false;
       }
 
       const suggestion =
-        currentSuggestionRef.current
+        currentSuggestionRef.current;
 
       return (
         position.lineNumber ===
@@ -401,8 +399,8 @@ export const PlaygroundEditor = ({
         position.column <=
           suggestion.position.column +
             2
-      )
-    }, [])
+      );
+    }, []);
 
   useEffect(() => {
     if (
@@ -410,26 +408,26 @@ export const PlaygroundEditor = ({
       !editorRef.current ||
       !monacoRef.current
     ) {
-      return
+      return;
     }
 
     const editor =
-      editorRef.current
+      editorRef.current;
 
     const monaco =
-      monacoRef.current
+      monacoRef.current;
 
     if (
       inlineCompletionProviderRef.current
     ) {
-      inlineCompletionProviderRef.current.dispose()
+      inlineCompletionProviderRef.current.dispose();
 
       inlineCompletionProviderRef.current =
-        null
+        null;
     }
 
     currentSuggestionRef.current =
-      null
+      null;
 
     if (
       suggestion &&
@@ -439,18 +437,18 @@ export const PlaygroundEditor = ({
         getEditorLanguage(
           activeFile?.fileExtension ||
             ""
-        )
+        );
 
       const provider =
         createInlineCompletionProvider(
           monaco
-        )
+        );
 
       inlineCompletionProviderRef.current =
         monaco.languages.registerInlineCompletionsProvider(
           language,
           provider
-        )
+        );
 
       setTimeout(() => {
         try {
@@ -462,28 +460,28 @@ export const PlaygroundEditor = ({
               "ai",
               "editor.action.inlineSuggest.trigger",
               null
-            )
+            );
           }
         } catch {}
-      }, 150)
+      }, 150);
     }
 
     return () => {
       if (
         inlineCompletionProviderRef.current
       ) {
-        inlineCompletionProviderRef.current.dispose()
+        inlineCompletionProviderRef.current.dispose();
 
         inlineCompletionProviderRef.current =
-          null
+          null;
       }
-    }
+    };
   }, [
     suggestion,
     suggestionPosition,
     activeFile,
     createInlineCompletionProvider,
-  ])
+  ]);
 
   const updateEditorLanguage =
     useCallback(() => {
@@ -492,49 +490,49 @@ export const PlaygroundEditor = ({
         !monacoRef.current ||
         !editorRef.current
       ) {
-        return
+        return;
       }
 
       const model =
-        editorRef.current.getModel()
+        editorRef.current.getModel();
 
       if (
         !model ||
         typeof model.getValue !==
           "function"
       ) {
-        return
+        return;
       }
 
       const language =
         getEditorLanguage(
           activeFile.fileExtension ||
             ""
-        )
+        );
 
       try {
         monacoRef.current.editor.setModelLanguage(
           model,
           language
-        )
+        );
       } catch (error) {
         console.warn(
           "Failed to set editor language:",
           error
-        )
+        );
       }
-    }, [activeFile])
+    }, [activeFile]);
 
   const handleEditorDidMount = (
     editor: any,
     monaco: Monaco
   ) => {
     try {
-      editorRef.current = editor
-      monacoRef.current = monaco
-      mountedRef.current = true
+      editorRef.current = editor;
+      monacoRef.current = monaco;
+      mountedRef.current = true;
 
-      configureMonaco(monaco)
+      configureMonaco(monaco);
 
       editor.updateOptions({
         ...defaultEditorOptions,
@@ -559,13 +557,13 @@ export const PlaygroundEditor = ({
 
         cursorSmoothCaretAnimation:
           "on",
-      })
+      });
 
       setTimeout(() => {
         try {
-          editor.layout()
+          editor.layout();
         } catch {}
-      }, 0)
+      }, 0);
 
       editor.addCommand(
         monaco.KeyMod.CtrlCmd |
@@ -574,9 +572,9 @@ export const PlaygroundEditor = ({
           onTriggerSuggestion(
             "completion",
             editor
-          )
+          );
         }
-      )
+      );
 
       editor.addCommand(
         monaco.KeyCode.Tab,
@@ -584,7 +582,7 @@ export const PlaygroundEditor = ({
           if (
             isAcceptingSuggestionRef.current
           ) {
-            return
+            return;
           }
 
           if (
@@ -594,9 +592,9 @@ export const PlaygroundEditor = ({
               "keyboard",
               "tab",
               null
-            )
+            );
 
-            return
+            return;
           }
 
           if (
@@ -604,10 +602,10 @@ export const PlaygroundEditor = ({
             hasActiveSuggestionAtPosition()
           ) {
             const accepted =
-              acceptCurrentSuggestion()
+              acceptCurrentSuggestion();
 
             if (accepted) {
-              return
+              return;
             }
           }
 
@@ -615,10 +613,10 @@ export const PlaygroundEditor = ({
             "keyboard",
             "tab",
             null
-          )
+          );
         },
-        "editorTextFocus && !editorReadonly && !suggestWidgetVisible"
-      )
+        "editorTextFocus && !editorReadonly"
+      );
 
       editor.addCommand(
         monaco.KeyCode.Escape,
@@ -628,79 +626,101 @@ export const PlaygroundEditor = ({
           ) {
             onRejectSuggestion(
               editor
-            )
+            );
 
-            clearCurrentSuggestion()
+            clearCurrentSuggestion();
           }
         }
-      )
+      );
 
-      updateEditorLanguage()
+      editor.onDidChangeModelContent(
+        () => {
+          if (
+            suggestionTimeoutRef.current
+          ) {
+            clearTimeout(
+              suggestionTimeoutRef.current
+            );
+          }
+
+          suggestionTimeoutRef.current =
+            setTimeout(() => {
+              if (
+                !isAcceptingSuggestionRef.current
+              ) {
+                onTriggerSuggestion(
+                  "completion",
+                  editor
+                );
+              }
+            }, 1200);
+        }
+      );
+
+      updateEditorLanguage();
     } catch (error) {
       console.error(
         "Editor mount error:",
         error
-      )
+      );
     }
-  }
+  };
 
   useEffect(() => {
-    updateEditorLanguage()
-  }, [updateEditorLanguage])
+    updateEditorLanguage();
+  }, [updateEditorLanguage]);
 
   useEffect(() => {
-    if (
-      !editorRef.current
-    ) {
-      return
+    if (!editorRef.current) {
+      return;
     }
 
     const model =
-      editorRef.current.getModel()
+      editorRef.current.getModel();
 
     if (
       !model ||
       typeof model.getValue !==
         "function"
     ) {
-      return
+      return;
     }
 
     const currentValue =
-      model.getValue()
+      model.getValue();
 
     if (
       currentValue !== content &&
       content !== undefined
     ) {
       try {
-        model.setValue(content || "")
+        model.setValue(content || "");
       } catch {}
     }
-  }, [content])
+  }, [content]);
 
   useEffect(() => {
     return () => {
-      mountedRef.current = false
+      mountedRef.current = false;
 
       if (
         suggestionTimeoutRef.current
       ) {
         clearTimeout(
           suggestionTimeoutRef.current
-        )
+        );
       }
 
       if (
         inlineCompletionProviderRef.current
       ) {
-        inlineCompletionProviderRef.current.dispose()
+        inlineCompletionProviderRef.current.dispose();
 
         inlineCompletionProviderRef.current =
-          null
+          null;
       }
-    }
-  }, [])
+    };
+  }, []);
 
   return (
     <div className="h-full relative overflow-hidden">
@@ -775,5 +795,9 @@ export const PlaygroundEditor = ({
         }}
       />
     </div>
-  )
-}
+  );
+};
+
+export { PlaygroundEditor };
+
+export default PlaygroundEditor;

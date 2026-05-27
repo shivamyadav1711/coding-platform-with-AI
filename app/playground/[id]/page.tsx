@@ -93,6 +93,10 @@ const MainPlaygroundPage = () => {
 
   const [isPreviewVisible, setIsPreviewVisible] = useState(true);
 
+  // FIXED
+  const [isAIEnabled, setIsAIEnabled] =
+    useState(true);
+
   const {
     playgroundData,
     templateData,
@@ -590,7 +594,16 @@ const MainPlaygroundPage = () => {
                 </TooltipContent>
               </Tooltip>
 
-              <ToggleAI />
+              {/* FIXED */}
+              <ToggleAI
+                isEnabled={isAIEnabled}
+                onToggle={setIsAIEnabled}
+                suggestionLoading={
+                  aiSuggestions.suggestionLoading
+                }
+                loadingProgress={0}
+                activeFeature="AI Suggestions"
+              />
 
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -633,102 +646,117 @@ const MainPlaygroundPage = () => {
             direction="horizontal"
             className="flex-1 h-[calc(100vh-56px)]"
           >
-            {/* EDITOR */}
             <ResizablePanel defaultSize={50}>
               <div className="h-full flex flex-col">
-                {/* FILE TABS */}
                 <Tabs
-  value={activeFileId || ""}
-  className="w-full"
->
-  <TabsList className="w-full justify-start overflow-x-auto rounded-none border-b bg-background h-11">
-    {openFiles.map((file) => (
-      <div
-        key={file.id}
-        className="relative group flex items-center"
-      >
-        <TabsTrigger
-          value={file.id}
-          onClick={() =>
-            setActiveFileId(file.id)
-          }
-          className="pr-8"
-        >
-          <FileText className="h-4 w-4 mr-2" />
+                  value={activeFileId || ""}
+                  className="w-full"
+                >
+                  <TabsList className="w-full justify-start overflow-x-auto rounded-none border-b bg-background h-11">
+                    {openFiles.map((file) => (
+                      <div
+                        key={file.id}
+                        className="relative group flex items-center"
+                      >
+                        <TabsTrigger
+                          value={file.id}
+                          onClick={() =>
+                            setActiveFileId(
+                              file.id
+                            )
+                          }
+                          className="pr-8"
+                        >
+                          <FileText className="h-4 w-4 mr-2" />
 
-          {file.filename}.
-          {file.fileExtension}
+                          {file.filename}.
+                          {file.fileExtension}
 
-          {file.hasUnsavedChanges && (
-            <span className="ml-1 text-yellow-500">
-              •
-            </span>
-          )}
-        </TabsTrigger>
+                          {file.hasUnsavedChanges && (
+                            <span className="ml-1 text-yellow-500">
+                              •
+                            </span>
+                          )}
+                        </TabsTrigger>
 
-        <div
-          role="button"
-          tabIndex={0}
-          className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 cursor-pointer z-10"
-          onClick={(e) => {
-            e.stopPropagation();
-            closeFile(file.id);
-          }}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" ||
-              e.key === " "
-            ) {
-              e.preventDefault();
-              closeFile(file.id);
-            }
-          }}
-        >
-          <X className="h-3 w-3" />
-        </div>
-      </div>
-    ))}
-  </TabsList>
-</Tabs>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 cursor-pointer z-10"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            closeFile(file.id);
+                          }}
+                          onKeyDown={(e) => {
+                            if (
+                              e.key ===
+                                "Enter" ||
+                              e.key === " "
+                            ) {
+                              e.preventDefault();
+                              closeFile(file.id);
+                            }
+                          }}
+                        >
+                          <X className="h-3 w-3" />
+                        </div>
+                      </div>
+                    ))}
+                  </TabsList>
+                </Tabs>
 
-                {/* EDITOR */}
                 <div className="flex-1 overflow-hidden">
                   {activeFile ? (
-                   <PlaygroundEditor
-  activeFile={activeFile}
-  content={activeFile.content}
-  onContentChange={(value) => {
-    updateFileContent(
-      activeFile.id,
-      value
-    );
-  }}
-  suggestion={
-    aiSuggestions.suggestion
-  }
-  suggestionLoading={
-    aiSuggestions.suggestionLoading
-  }
-  suggestionPosition={
-    aiSuggestions.suggestionPosition
-  }
-  onAcceptSuggestion={
-    aiSuggestions.handleAcceptSuggestion
-  }
-  onRejectSuggestion={
-    aiSuggestions.handleRejectSuggestion
-  }
-  onTriggerSuggestion={(
-    type,
-    editor
-  ) => {
-    aiSuggestions.handleTriggerSuggestion(
-      type,
-      editor,
-      activeFile
-    );
-  }}
-/>
+                    <PlaygroundEditor
+                      activeFile={
+                        activeFile
+                      }
+                      content={
+                        activeFile.content
+                      }
+                      onContentChange={(
+                        value
+                      ) => {
+                        updateFileContent(
+                          activeFile.id,
+                          value
+                        );
+                      }}
+                      suggestion={
+                        aiSuggestions.suggestion
+                      }
+                      suggestionLoading={
+                        aiSuggestions.suggestionLoading
+                      }
+                      suggestionPosition={
+                        aiSuggestions.suggestionPosition
+                      }
+                      onAcceptSuggestion={
+                        aiSuggestions.handleAcceptSuggestion
+                      }
+                      onRejectSuggestion={
+                        aiSuggestions.handleRejectSuggestion
+                      }
+                      onTriggerSuggestion={(
+                        type,
+                        editor
+                      ) => {
+                        if (
+                          !isAIEnabled
+                        ) {
+                          toast.error(
+                            "AI is disabled"
+                          );
+                          return;
+                        }
+
+                        aiSuggestions.handleTriggerSuggestion(
+                          type,
+                          editor,
+                          activeFile
+                        );
+                      }}
+                    />
                   ) : (
                     <div className="h-full flex items-center justify-center text-muted-foreground">
                       Select a file to
@@ -739,7 +767,6 @@ const MainPlaygroundPage = () => {
               </div>
             </ResizablePanel>
 
-            {/* PREVIEW */}
             {isPreviewVisible && (
               <>
                 <ResizableHandle />
@@ -773,4 +800,4 @@ const MainPlaygroundPage = () => {
   );
 };
 
-export default MainPlaygroundPage;
+export default MainPlaygroundPage;  

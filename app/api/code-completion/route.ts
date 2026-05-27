@@ -1,5 +1,7 @@
-import { type NextRequest, NextResponse } from "next/server";
-
+import {
+  type NextRequest,
+  NextResponse,
+} from "next/server";
 
 interface CodeSuggestionRequest {
   fileContent: string;
@@ -15,54 +17,81 @@ interface CodeContext {
   beforeContext: string;
   currentLine: string;
   afterContext: string;
-  cursorPosition: { line: number; column: number };
-  isInFunction: boolean;
-  isInClass: boolean;
-  isAfterComment: boolean;
-  incompletePatterns: string[];
+  cursorPosition: {
+    line: number;
+    column: number;
+  };
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(
+  request: NextRequest
+) {
   try {
-    const body: CodeSuggestionRequest = await request.json();
+    const body: CodeSuggestionRequest =
+      await request.json();
 
-    const { fileContent, cursorLine, cursorColumn, suggestionType, fileName } =
-      body;
-
-    // Validate input
-    if (!fileContent || cursorLine < 0 || cursorColumn < 0 || !suggestionType) {
-      return NextResponse.json(
-        { error: "Invalid input parameters" },
-        { status: 400 }
-      );
-    }
-
-    const context = analyzeCodeContext(
+    const {
       fileContent,
       cursorLine,
       cursorColumn,
-      fileName
+      suggestionType,
+      fileName,
+    } = body;
+
+    if (
+      typeof fileContent !==
+        "string" ||
+      cursorLine < 0 ||
+      cursorColumn < 0
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Invalid request",
+        },
+        {
+          status: 400,
+        }
+      );
+    }
+
+    const context =
+      analyzeCodeContext(
+        fileContent,
+        cursorLine,
+        cursorColumn,
+        fileName
+      );
+
+    const prompt = buildPrompt(
+      context,
+      suggestionType
     );
 
-    const prompt = buildPrompt(context, suggestionType);
-
-    const suggestion = await generateSuggestion(prompt);
+    const suggestion =
+      await generateSuggestion(
+        prompt
+      );
 
     return NextResponse.json({
       suggestion,
-      context,
-      metadata: {
-        language: context.language,
-        framework: context.framework,
-        position: context.cursorPosition,
-        generatedAt: new Date().toISOString(),
-      },
+      position:
+        context.cursorPosition,
     });
   } catch (error: any) {
-    console.error("Context analysis error:", error);
+    console.error(
+      "API Error:",
+      error
+    );
+
     return NextResponse.json(
-      { error: "Internal server error", message: error.message },
-      { status: 500 }
+      {
+        error:
+          "Internal server error",
+      },
+      {
+        status: 500,
+      }
     );
   }
 }
@@ -73,181 +102,256 @@ function analyzeCodeContext(
   column: number,
   fileName?: string
 ): CodeContext {
-  const lines = content.split("\n");
-  const currentLine = lines[line] || "";
+  const lines =
+    content.split("\n");
 
-  // Get surrounding context (10 lines before and after)
-  const contextRadius = 10;
-  const startLine = Math.max(0, line - contextRadius);
-  const endLine = Math.min(lines.length, line + contextRadius);
+  const currentLine =
+    lines[line] || "";
 
-  const beforeContext = lines.slice(startLine, line).join("\n");
-  const afterContext = lines.slice(line + 1, endLine).join("\n");
+  const radius = 8;
 
-  // Detect language and framework
-  const language = detectLanguage(content, fileName);
-  const framework = detectFramework(content);
+  const beforeContext =
+    lines
+      .slice(
+        Math.max(
+          0,
+          line - radius
+        ),
+        line
+      )
+      .join("\n");
 
-  // Analyze code patterns
-  const isInFunction = detectInFunction(lines, line);
-  const isInClass = detectInClass(lines, line);
-  const isAfterComment = detectAfterComment(currentLine, column);
-  const incompletePatterns = detectIncompletePatterns(currentLine, column);
+  const afterContext =
+    lines
+      .slice(
+        line + 1,
+        line + radius
+      )
+      .join("\n");
 
   return {
-    language,
-    framework,
+    language:
+      detectLanguage(
+        fileName
+      ),
+
+    framework:
+      detectFramework(
+        content
+      ),
+
     beforeContext,
+
     currentLine,
+
     afterContext,
-    cursorPosition: { line, column },
-    isInFunction,
-    isInClass,
-    isAfterComment,
-    incompletePatterns,
+
+    cursorPosition: {
+      line,
+      column,
+    },
   };
 }
 
-function buildPrompt(context: CodeContext, suggestionType: string): string {
-  return `You are an expert code completion assistant. Generate a ${suggestionType} suggestion.
+function buildPrompt(
+  context: CodeContext,
+  suggestionType: string
+) {
+  return `
+You are a professional AI code completion engine.
 
-Language: ${context.language}
-Framework: ${context.framework}
+Rules:
+- Return ONLY code
+- No markdown
+- No explanations
+- No backticks
+- Keep indentation correct
+- Continue naturally from cursor
 
-Context:
+Language:
+${context.language}
+
+Framework:
+${context.framework}
+
+Code:
+
 ${context.beforeContext}
+
 ${context.currentLine.substring(
-  0,
-  context.cursorPosition.column
-)}|CURSOR|${context.currentLine.substring(context.cursorPosition.column)}
+    0,
+    context.cursorPosition.column
+  )}|CURSOR|${context.currentLine.substring(
+    context.cursorPosition.column
+  )}
+
 ${context.afterContext}
 
-Analysis:
-- In Function: ${context.isInFunction}
-- In Class: ${context.isInClass}
-- After Comment: ${context.isAfterComment}
-- Incomplete Patterns: ${context.incompletePatterns.join(", ") || "None"}
+Task:
+${suggestionType}
 
-Instructions:
-1. Provide only the code that should be inserted at the cursor
-2. Maintain proper indentation and style
-3. Follow ${context.language} best practices
-4. Make the suggestion contextually appropriate
-
-Generate suggestion:`;
+Completion:
+`;
 }
 
-async function generateSuggestion(prompt: string): Promise<string> {
+async function generateSuggestion(
+  prompt: string
+): Promise<string> {
   try {
-    const response = await fetch("http://localhost:11434/api/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "codellama:latest",
-        prompt,
-        stream: false,
-        option: {
-          temperature: 0.7,
-          max_tokens: 300,
-        },
-      }),
-    });
+    const controller =
+      new AbortController();
 
-       if (!response.ok) {
-      throw new Error(`AI service error: ${response.statusText}`)
+    const timeout =
+      setTimeout(() => {
+        controller.abort();
+      }, 30000);
+
+    const response =
+      await fetch(
+        `${process.env.OLLAMA_API_URL}/api/generate`,
+        {
+          method: "POST",
+
+          headers: {
+            "Content-Type":
+              "application/json",
+          },
+
+          signal:
+            controller.signal,
+
+          body: JSON.stringify({
+            model:
+              "qwen2.5-coder:1.5b",
+
+            prompt,
+
+            stream: false,
+
+            options: {
+              temperature: 0.2,
+              num_predict: 80,
+              top_p: 0.9,
+            },
+          }),
+        }
+      );
+
+    clearTimeout(timeout);
+
+    if (!response.ok) {
+      throw new Error(
+        `Ollama error: ${response.status}`
+      );
     }
 
-      const data = await response.json()
-    let suggestion = data.response
+    const data =
+      await response.json();
 
-     // Clean up the suggestion
-    if (suggestion.includes("```")) {
-      const codeMatch = suggestion.match(/```[\w]*\n?([\s\S]*?)```/)
-      suggestion = codeMatch ? codeMatch[1].trim() : suggestion
-    }
+    let suggestion =
+      data.response || "";
 
-    return suggestion
+    suggestion = cleanSuggestion(
+      suggestion
+    );
+
+    return suggestion;
   } catch (error) {
-      console.error("AI generation error:", error)
-    return "// AI suggestion unavailable"
+    console.error(
+      "AI generation error:",
+      error
+    );
+
+    return "";
   }
 }
 
-// Helper functions for code analysis
-function detectLanguage(content: string, fileName?: string): string {
-  if (fileName) {
-    const ext = fileName.split(".").pop()?.toLowerCase();
-    const extMap: Record<string, string> = {
-      ts: "TypeScript",
-      tsx: "TypeScript",
-      js: "JavaScript",
-      jsx: "JavaScript",
-      py: "Python",
-      java: "Java",
-      go: "Go",
-      rs: "Rust",
-      php: "PHP",
-    };
-    if (ext && extMap[ext]) return extMap[ext];
+function cleanSuggestion(
+  suggestion: string
+) {
+  if (
+    suggestion.includes(
+      "```"
+    )
+  ) {
+    const match =
+      suggestion.match(
+        /```(?:\w+)?\n?([\s\S]*?)```/
+      );
+
+    suggestion = match
+      ? match[1]
+      : suggestion;
   }
 
-  // Content-based detection
-  if (content.includes("interface ") || content.includes(": string"))
+  return suggestion
+    .replace(
+      /^Here.*$/gim,
+      ""
+    )
+    .replace(
+      /^Explanation.*$/gim,
+      ""
+    )
+    .trim();
+}
+
+function detectLanguage(
+  fileName?: string
+) {
+  if (!fileName) {
     return "TypeScript";
-  if (content.includes("def ") || content.includes("import ")) return "Python";
-  if (content.includes("func ") || content.includes("package ")) return "Go";
+  }
 
-  return "JavaScript";
+  const ext = fileName
+    .split(".")
+    .pop()
+    ?.toLowerCase();
+
+  switch (ext) {
+    case "ts":
+    case "tsx":
+      return "TypeScript";
+
+    case "js":
+    case "jsx":
+      return "JavaScript";
+
+    case "py":
+      return "Python";
+
+    case "java":
+      return "Java";
+
+    case "go":
+      return "Go";
+
+    default:
+      return "TypeScript";
+  }
 }
 
-function detectFramework(content: string): string {
-  if (content.includes("import React") || content.includes("useState"))
+function detectFramework(
+  content: string
+) {
+  if (
+    content.includes(
+      "useState"
+    ) ||
+    content.includes(
+      "useEffect"
+    )
+  ) {
     return "React";
-  if (content.includes("import Vue") || content.includes("<template>"))
-    return "Vue";
-  if (content.includes("@angular/") || content.includes("@Component"))
-    return "Angular";
-  if (content.includes("next/") || content.includes("getServerSideProps"))
+  }
+
+  if (
+    content.includes(
+      "next/"
+    )
+  ) {
     return "Next.js";
+  }
 
   return "None";
-}
-
-function detectInFunction(lines: string[], currentLine: number): boolean {
-  for (let i = currentLine - 1; i >= 0; i--) {
-    const line = lines[i];
-    if (line?.match(/^\s*(function|def|const\s+\w+\s*=|let\s+\w+\s*=)/))
-      return true;
-    if (line?.match(/^\s*}/)) break;
-  }
-  return false;
-}
-
-function detectInClass(lines: string[], currentLine: number): boolean {
-  for (let i = currentLine - 1; i >= 0; i--) {
-    const line = lines[i];
-    if (line?.match(/^\s*(class|interface)\s+/)) return true;
-  }
-  return false;
-}
-
-function detectAfterComment(line: string, column: number): boolean {
-  const beforeCursor = line.substring(0, column);
-  return /\/\/.*$/.test(beforeCursor) || /#.*$/.test(beforeCursor);
-}
-
-function detectIncompletePatterns(line: string, column: number): string[] {
-  const beforeCursor = line.substring(0, column);
-  const patterns: string[] = [];
-
-  if (/^\s*(if|while|for)\s*\($/.test(beforeCursor.trim()))
-    patterns.push("conditional");
-  if (/^\s*(function|def)\s*$/.test(beforeCursor.trim()))
-    patterns.push("function");
-  if (/\{\s*$/.test(beforeCursor)) patterns.push("object");
-  if (/\[\s*$/.test(beforeCursor)) patterns.push("array");
-  if (/=\s*$/.test(beforeCursor)) patterns.push("assignment");
-  if (/\.\s*$/.test(beforeCursor)) patterns.push("method-call");
-
-  return patterns;
 }

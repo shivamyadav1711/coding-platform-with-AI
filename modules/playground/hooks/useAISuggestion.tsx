@@ -1,172 +1,383 @@
-import { isLastDayOfMonth } from "date-fns";
+"use client";
+
 import { useState, useCallback } from "react";
 
-
 interface AISuggestionsState {
-    suggestion: string | null;
-    isLoading: boolean;
-    position: { line: number; column: number } | null;
-    decoration: string[];
-    isEnabled: boolean;
+  suggestion: string | null;
+  suggestionLoading: boolean;
+  suggestionPosition: {
+    line: number;
+    column: number;
+  } | null;
+  decoration: string[];
+  isEnabled: boolean;
 }
 
-interface UseAISuggestionsReturn extends AISuggestionsState {
-    toggleEnabled: () => void;
-    fetchSuggestion: (type: string, editor: any) => Promise<void>;
-    acceptSuggestion: (editor: any, monaco: any) => void;
-    rejectSuggestion: (editor: any) => void;
-    clearSuggestion: (editor: any) => void;
+interface UseAISuggestionsReturn
+  extends AISuggestionsState {
+  toggleEnabled: () => void;
+
+  fetchSuggestion: (
+    type: string,
+    editor: any
+  ) => Promise<void>;
+
+  handleTriggerSuggestion: (
+    type: string,
+    editor: any,
+    activeFile?: any
+  ) => Promise<void>;
+
+  acceptSuggestion: (
+    editor: any,
+    monaco: any
+  ) => void;
+
+  handleAcceptSuggestion: (
+    editor: any,
+    monaco: any
+  ) => void;
+
+  rejectSuggestion: (
+    editor: any
+  ) => void;
+
+  handleRejectSuggestion: (
+    editor: any
+  ) => void;
+
+  clearSuggestion: (
+    editor: any
+  ) => void;
 }
 
-export const useAISuggestions = (): UseAISuggestionsReturn => {
-    const [state, setState] = useState<AISuggestionsState>({
+export const useAISuggestions =
+  (): UseAISuggestionsReturn => {
+    const [state, setState] =
+      useState<AISuggestionsState>({
         suggestion: null,
-        isLoading: false,
-        position: null,
+        suggestionLoading: false,
+        suggestionPosition: null,
         decoration: [],
         isEnabled: true,
-    });
+      });
 
-    const toggleEnabled = useCallback(() => {
-        setState((prev) => ({ ...prev, isEnabled: !prev.isEnabled }))
-    }, [])
+    const toggleEnabled =
+      useCallback(() => {
+        setState((prev) => ({
+          ...prev,
+          isEnabled:
+            !prev.isEnabled,
+        }));
+      }, []);
 
-    const fetchSuggestion = useCallback(async (type: string, editor: any) => {
-        setState((currentState) => {
+    const fetchSuggestion =
+      useCallback(
+        async (
+          type: string,
+          editor: any
+        ) => {
+          if (!state.isEnabled) {
+            return;
+          }
 
-            if (!currentState.isEnabled) {
-                return currentState
+          if (!editor) {
+            return;
+          }
+
+          const model =
+            editor.getModel();
+
+          const cursorPosition =
+            editor.getPosition();
+
+          if (
+            !model ||
+            !cursorPosition
+          ) {
+            return;
+          }
+
+          setState((prev) => ({
+            ...prev,
+            suggestionLoading: true,
+          }));
+
+          try {
+            const payload = {
+              fileContent:
+                model.getValue(),
+
+              cursorLine:
+                cursorPosition.lineNumber -
+                1,
+
+              cursorColumn:
+                cursorPosition.column -
+                1,
+
+              suggestionType:
+                type,
+            };
+
+            const response =
+              await fetch(
+                "/api/code-completion",
+                {
+                  method: "POST",
+
+                  headers: {
+                    "Content-Type":
+                      "application/json",
+                  },
+
+                  body: JSON.stringify(
+                    payload
+                  ),
+                }
+              );
+
+            if (!response.ok) {
+              throw new Error(
+                `API responded with status ${response.status}`
+              );
             }
 
-            if (!editor) {
-                return currentState
+            const data =
+              await response.json();
+
+            if (data.suggestion) {
+              const suggestionText =
+                data.suggestion.trim();
+
+              setState((prev) => ({
+                ...prev,
+
+                suggestion:
+                  suggestionText,
+
+                suggestionPosition:
+                  {
+                    line:
+                      cursorPosition.lineNumber,
+
+                    column:
+                      cursorPosition.column,
+                  },
+
+                suggestionLoading: false,
+              }));
+            } else {
+              setState((prev) => ({
+                ...prev,
+                suggestionLoading: false,
+              }));
             }
+          } catch (error) {
+            console.error(
+              "Error fetching code suggestion:",
+              error
+            );
 
-            const model = editor.getModel();
-            const cursorPosition = editor.getPosition()
+            setState((prev) => ({
+              ...prev,
+              suggestionLoading: false,
+            }));
+          }
+        },
+        [state.isEnabled]
+      );
 
-            if (!model || !cursorPosition) {
-                return currentState
+    const handleTriggerSuggestion =
+      useCallback(
+        async (
+          type: string,
+          editor: any
+        ) => {
+          await fetchSuggestion(
+            type,
+            editor
+          );
+        },
+        [fetchSuggestion]
+      );
+
+    // FIXED FUNCTION
+    const acceptSuggestion =
+      useCallback(
+        (
+          editor: any,
+          monaco: any
+        ) => {
+          if (
+            !editor ||
+            !monaco
+          ) {
+            return;
+          }
+
+          if (
+            !state.suggestion ||
+            !state.suggestionPosition
+          ) {
+            return;
+          }
+
+          const {
+            line,
+            column,
+          } =
+            state.suggestionPosition;
+
+          const sanitizedSuggestion =
+            state.suggestion.replace(
+              /^\d+:\s*/gm,
+              ""
+            );
+
+          // Execute edits OUTSIDE setState
+          editor.executeEdits(
+            "ai-suggestion",
+            [
+              {
+                range:
+                  new monaco.Range(
+                    line,
+                    column,
+                    line,
+                    column
+                  ),
+
+                text:
+                  sanitizedSuggestion,
+
+                forceMoveMarkers: true,
+              },
+            ]
+          );
+
+          // Clear decorations
+          if (
+            state.decoration.length >
+            0
+          ) {
+            editor.deltaDecorations(
+              state.decoration,
+              []
+            );
+          }
+
+          // Update state AFTER edits
+          setState((prev) => ({
+            ...prev,
+            suggestion: null,
+            suggestionPosition:
+              null,
+            decoration: [],
+          }));
+        },
+        [state]
+      );
+
+    const handleAcceptSuggestion =
+      useCallback(
+        (
+          editor: any,
+          monaco: any
+        ) => {
+          acceptSuggestion(
+            editor,
+            monaco
+          );
+        },
+        [acceptSuggestion]
+      );
+
+    const rejectSuggestion =
+      useCallback(
+        (editor: any) => {
+          setState(
+            (currentState) => {
+              if (
+                editor &&
+                currentState
+                  .decoration
+                  .length > 0
+              ) {
+                editor.deltaDecorations(
+                  currentState.decoration,
+                  []
+                );
+              }
+
+              return {
+                ...currentState,
+                suggestion: null,
+                suggestionPosition:
+                  null,
+                decoration: [],
+              };
             }
+          );
+        },
+        []
+      );
 
-            const newState = { ...currentState, isLoading: true };
+    const handleRejectSuggestion =
+      useCallback(
+        (editor: any) => {
+          rejectSuggestion(editor);
+        },
+        [rejectSuggestion]
+      );
 
-            (async () => {
-                try {
-                    const payload = {
-                        fileContent: model.getValue(),
-                        cursorLine: cursorPosition.lineNumber - 1,
-                        cursorColumn: cursorPosition.column - 1,
-                        suggestionType: type
-                    }
+    const clearSuggestion =
+      useCallback(
+        (editor: any) => {
+          setState(
+            (currentState) => {
+              if (
+                editor &&
+                currentState
+                  .decoration
+                  .length > 0
+              ) {
+                editor.deltaDecorations(
+                  currentState.decoration,
+                  []
+                );
+              }
 
-                    const response = await fetch("/api/code-completion", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(payload)
-                    })
-                    if (!response.ok) {
-                        throw new Error(`API responded with status ${response.status}`);
-                    }
+              return {
+                ...currentState,
+                suggestion: null,
+                suggestionPosition:
+                  null,
+                decoration: [],
+              };
+            }
+          );
+        },
+        []
+      );
 
-                    const data = await response.json()
+    return {
+      ...state,
 
-                    if (data.suggestion) {
-                        const suggestionText = data.suggestion.trim();
-                        setState((prev) => ({
-                            ...prev,
-                            suggestion: suggestionText,
-                            position: {
-                                line: cursorPosition.lineNumber,
-                                column: cursorPosition.column
-                            },
-                            isLoading: false
-                        }))
-                    }
-                    else {
-                        console.warn("No suggestion received from API.");
-                        setState((prev) => ({ ...prev, isLoading: false }));
-                    }
-                } catch (error) {
-                    console.error("Error fetching code suggestion:", error);
-                    setState((prev) => ({ ...prev, isLoading: false }));
-                }
-            })();
+      toggleEnabled,
 
-            return newState
-        })
-    }, [])
+      fetchSuggestion,
 
+      handleTriggerSuggestion,
 
-    const acceptSuggestion = useCallback(() => {
-        (editor: any, monaco: any) => {
-            setState((currentState) => {
-                if (!currentState.suggestion || !currentState.position || !editor || !monaco) {
-                    return currentState;
-                }
+      acceptSuggestion,
 
-                const { line, column } = currentState.position;
-                const sanitizedSuggestion = currentState.suggestion.replace(/^\d+:\s*/gm, "");
+      handleAcceptSuggestion,
 
-                editor.executeEdits("", [
-                    {
-                        range: new monaco.Range(line, column, line, column),
-                        text: sanitizedSuggestion,
-                        forceMoveMarkers: true,
-                    }
-                ]);
+      rejectSuggestion,
 
-                if(editor && currentState.decoration.length > 0){
-                    editor.deltaDecorations(currentState.decoration , [])
-                }
+      handleRejectSuggestion,
 
-                return {
-                    ...currentState,
-                    suggestion:null,
-                    position:null,
-                    decoration:[]
-                }
-            })
-        }
-    }, [])
-
-    const rejectSuggestion = useCallback((editor:any)=>{
-            setState((currentState)=>{
-                 if(editor && currentState.decoration.length > 0){
-                    editor.deltaDecorations(currentState.decoration , [])
-                }
-
-                return {
-                    ...currentState,
-                    suggestion:null,
-                    position:null,
-                    decoration:[]
-                }
-            })
-    },[]);
- 
-    const clearSuggestion = useCallback((editor: any) => {
-    setState((currentState) => {
-      if (editor && currentState.decoration.length > 0) {
-        editor.deltaDecorations(currentState.decoration, []);
-      }
-      return {
-        ...currentState,
-        suggestion: null,
-        position: null,
-        decoration: [],
-      };
-    });
-  }, []);
-
-
-  return {
-    ...state,
-    toggleEnabled,
-    fetchSuggestion,
-    acceptSuggestion,
-    rejectSuggestion,
-    clearSuggestion
-  }
-
-}
+      clearSuggestion,
+    };
+  };
